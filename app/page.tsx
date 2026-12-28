@@ -77,7 +77,7 @@ const faqs = [
   {
     question: "Do I need an account?",
     answer:
-      "You can start an analysis without an account. Creating an account will let you save reports and access your history.",
+      "No account is required. You can start analyzing your prompts immediately without signing up.",
   },
 ];
 

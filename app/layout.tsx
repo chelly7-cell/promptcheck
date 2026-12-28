@@ -13,14 +13,23 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const siteUrl = "https://promptcheck-jet.vercel.app";
+
+const description =
+  "Analyze, improve, and optimize your AI prompts. Get clear feedback, actionable recommendations, and better prompts.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
+
   title: {
     default: "PromptCheck — Write Better Prompts",
     template: "%s | PromptCheck",
   },
-  description:
-    "Analyze, improve, and optimize your AI prompts. Get clear feedback, actionable recommendations, and better prompts.",
+
+  description,
+
   applicationName: "PromptCheck",
+
   keywords: [
     "AI prompts",
     "prompt analyzer",
@@ -28,6 +37,30 @@ export const metadata: Metadata = {
     "AI tools",
     "prompt engineering",
   ],
+
+  alternates: {
+    canonical: "/",
+  },
+
+  openGraph: {
+    type: "website",
+    
+    siteName: "PromptCheck",
+    title: "PromptCheck — Write Better Prompts",
+    description,
+    locale: "en_US",
+  },
+
+  twitter: {
+    card: "summary",
+    title: "PromptCheck — Write Better Prompts",
+    description,
+  },
+
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export default function RootLayout({

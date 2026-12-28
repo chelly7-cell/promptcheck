@@ -43,22 +43,18 @@ type Usage = {
 };
 
 type AnalyzeResponse = {
-  success: boolean;
-  analysis: Analysis;
-  usage: Usage | null;
-  promptStats: {
-    characters: number;
-    words: number;
-  };
+  success?: boolean;
+  analysis?: Analysis;
+  usage?: Usage | null;
   error?: string;
 };
 
 const DIMENSIONS = [
-  { key: "clarity", label: "Clarity", description: "How clear and understandable your instructions are." },
-  { key: "specificity", label: "Specificity", description: "How precisely you define the expected result." },
-  { key: "context", label: "Context", description: "How much useful background information you provide." },
-  { key: "constraints", label: "Constraints", description: "How well you define requirements and limitations." },
-  { key: "tokenEfficiency", label: "Token efficiency", description: "How effectively you use words without unnecessary repetition." },
+  { key: "clarity", label: "Clarity" },
+  { key: "specificity", label: "Specificity" },
+  { key: "context", label: "Context" },
+  { key: "constraints", label: "Constraints" },
+  { key: "tokenEfficiency", label: "Token efficiency" },
 ] as const;
 
 function getScoreColor(score: number) {
@@ -78,11 +74,11 @@ function getScoreLabel(score: number) {
 
 function ScoreBar({ score }: { score: number }) {
   return (
-    <div className="h-2 overflow-hidden rounded-full bg-[#36393f]">
+    <div className="h-[5px] overflow-hidden rounded-full bg-[#36393f]">
       <div
         className="h-full rounded-full transition-all duration-700"
         style={{
-          width: `${score}%`,
+          width: `${Math.min(100, Math.max(0, score))}%`,
           backgroundColor: getScoreColor(score),
         }}
       />
@@ -97,20 +93,44 @@ function SectionTitle({
 }: {
   number: string;
   title: string;
-  description?: string;
+  description: string;
 }) {
   return (
     <div className="mb-5 flex items-start gap-3">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ff786b]/10 text-xs font-bold text-[#ff9185]">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#ff786b]/10 text-[10px] font-bold text-[#ff9185]">
         {number}
       </span>
       <div>
         <h3 className="text-sm font-semibold text-[#f5f3f0]">{title}</h3>
-        {description && (
-          <p className="mt-1 text-xs leading-5 text-[#858990]">{description}</p>
-        )}
+        <p className="mt-1 text-[11px] leading-5 text-[#858990]">
+          {description}
+        </p>
       </div>
     </div>
+  );
+}
+
+function EmptyState({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-dashed border-[#36393f] bg-[#17191c]/50 px-4 py-4 text-xs leading-6 text-[#858990]">
+      {children}
+    </div>
+  );
+}
+
+function ReportCard({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={`rounded-xl border border-[#36393f] bg-[#202226] p-4 sm:p-5 ${className}`}
+    >
+      {children}
+    </section>
   );
 }
 
@@ -125,13 +145,22 @@ export default function AnalyzerWorkspace() {
   const trimmedPrompt = prompt.trim();
   const wordCount = trimmedPrompt ? trimmedPrompt.split(/\s+/).length : 0;
   const characterCount = prompt.length;
-  const canAnalyze = trimmedPrompt.length >= 20 && !isLoading;
+
+  const canAnalyze =
+    trimmedPrompt.length >= 20 &&
+    trimmedPrompt.length <= MAX_CHARACTERS &&
+    !isLoading;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (trimmedPrompt.length < 20) {
       setNotice("Your prompt needs at least 20 characters.");
+      return;
+    }
+
+    if (trimmedPrompt.length > MAX_CHARACTERS) {
+      setNotice("Your prompt cannot exceed 6,000 characters.");
       return;
     }
 
@@ -147,44 +176,60 @@ export default function AnalyzerWorkspace() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          prompt: trimmedPrompt,
-        }),
+        body: JSON.stringify({ prompt: trimmedPrompt }),
       });
 
-      const data = (await response.json()) as AnalyzeResponse;
+      let data: AnalyzeResponse;
+
+      try {
+        data = (await response.json()) as AnalyzeResponse;
+      } catch {
+        throw new Error(
+          "The server returned an invalid response. Please try again."
+        );
+      }
 
       if (!response.ok || !data.success || !data.analysis) {
-        throw new Error(data.error || "Something went wrong during analysis.");
+        throw new Error(
+          data.error || "Something went wrong during analysis."
+        );
       }
 
       setAnalysis(data.analysis);
-      setUsage(data.usage);
+      setUsage(data.usage ?? null);
+
+      window.setTimeout(() => {
+        document.getElementById("analysis-report")?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 150);
     } catch (error) {
       setNotice(
         error instanceof Error
           ? error.message
-          : "Could not analyze your prompt. Please try again.",
+          : "Could not analyze your prompt. Please try again."
       );
     } finally {
       setIsLoading(false);
     }
   }
 
-  function handleClear() {
-    setPrompt("");
-    setNotice("");
+  function resetAnalysis() {
     setAnalysis(null);
     setUsage(null);
+    setNotice("");
     setCopyStatus("");
+  }
+
+  function handleClear() {
+    setPrompt("");
+    resetAnalysis();
   }
 
   function handleSample() {
     setPrompt(SAMPLE_PROMPT);
-    setNotice("");
-    setAnalysis(null);
-    setUsage(null);
-    setCopyStatus("");
+    resetAnalysis();
   }
 
   async function handleCopy(text: string) {
@@ -192,14 +237,14 @@ export default function AnalyzerWorkspace() {
       await navigator.clipboard.writeText(text);
       setCopyStatus("Copied to clipboard!");
     } catch {
-      setCopyStatus("Could not copy. Please select and copy the text manually.");
+      setCopyStatus("Unable to copy. Please copy the text manually.");
     }
   }
 
   return (
     <main className="min-h-screen bg-[#17191c] text-[#f5f3f0]">
       <header className="sticky top-0 z-20 border-b border-[#36393f] bg-[#17191c]/95 backdrop-blur-xl">
-        <div className="mx-auto flex h-[72px] max-w-[1400px] items-center justify-between px-5 sm:px-8">
+        <div className="mx-auto flex h-[68px] max-w-[1400px] items-center justify-between px-5 sm:px-8">
           <Link href="/" className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#ff786b] text-lg font-black text-[#17191c]">
               P
@@ -216,15 +261,15 @@ export default function AnalyzerWorkspace() {
             >
               Home
             </Link>
-            <span className="rounded-full border border-[#ff786b]/25 bg-[#ff786b]/10 px-3 py-1.5 text-xs font-medium text-[#ff9185]">
+            <span className="rounded-lg border border-[#ff786b]/25 bg-[#ff786b]/10 px-3 py-1.5 text-xs font-medium text-[#ff9185]">
               Analyzer
             </span>
           </nav>
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1400px] px-5 pb-20 pt-12 sm:px-8 sm:pt-16">
-        <div className="mb-10 max-w-3xl">
+      <div className="mx-auto max-w-[1400px] px-5 pb-20 pt-10 sm:px-8 sm:pt-14">
+        <div className="mb-9 max-w-3xl">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#36393f] bg-[#202226] px-3 py-1.5 text-xs font-medium text-[#a6a8ad]">
             <span className="h-1.5 w-1.5 rounded-full bg-[#54c99a]" />
             AI PROMPT INTELLIGENCE
@@ -241,8 +286,8 @@ export default function AnalyzerWorkspace() {
           </p>
         </div>
 
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <section className="overflow-hidden rounded-2xl border border-[#36393f] bg-[#202226]">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <section className="overflow-hidden rounded-xl border border-[#36393f] bg-[#202226]">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#36393f] px-5 py-4 sm:px-6">
               <div>
                 <h2 className="text-base font-semibold">Your prompt</h2>
@@ -283,9 +328,12 @@ export default function AnalyzerWorkspace() {
                   maxLength={MAX_CHARACTERS}
                   disabled={isLoading}
                   placeholder="Example: Act as an experienced software engineer. Explain how REST APIs work to a beginner, using a simple real-world example..."
-                  rows={13}
+                  rows={11}
                   className="w-full resize-y rounded-xl border border-[#36393f] bg-[#17191c] px-4 py-4 text-sm leading-7 text-[#f5f3f0] outline-none transition placeholder:text-[#696d74] focus:border-[#ff786b]/70 focus:ring-2 focus:ring-[#ff786b]/10 disabled:opacity-60"
                   aria-describedby="prompt-hint prompt-counter"
+                  aria-invalid={
+                    trimmedPrompt.length > 0 && trimmedPrompt.length < 20
+                  }
                 />
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -306,7 +354,7 @@ export default function AnalyzerWorkspace() {
                           : ""
                       }
                     >
-                      {characterCount.toLocaleString()} / {MAX_CHARACTERS.toLocaleString()}
+                      {characterCount.toLocaleString()} / 6,000
                     </span>
                   </div>
                 </div>
@@ -354,14 +402,18 @@ export default function AnalyzerWorkspace() {
             {isLoading && (
               <div
                 role="status"
+                aria-live="polite"
                 className="border-t border-[#36393f] bg-[#272a2f] px-5 py-5 sm:px-6"
               >
                 <div className="flex items-center gap-3">
                   <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#ff786b]/30 border-t-[#ff786b]" />
                   <div>
-                    <p className="text-sm font-medium">Analyzing your prompt</p>
+                    <p className="text-sm font-medium">
+                      Analyzing your prompt
+                    </p>
                     <p className="mt-1 text-xs text-[#858990]">
-                      Evaluating clarity, context, specificity, constraints and token efficiency.
+                      Evaluating clarity, context, specificity, constraints
+                      and token efficiency.
                     </p>
                   </div>
                 </div>
@@ -370,7 +422,7 @@ export default function AnalyzerWorkspace() {
           </section>
 
           <aside className="space-y-5">
-            <section className="rounded-2xl border border-[#36393f] bg-[#202226] p-5">
+            <section className="rounded-xl border border-[#36393f] bg-[#202226] p-5">
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="text-sm font-semibold">What you&apos;ll get</h2>
                 <span className="rounded-md bg-[#ff786b]/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#ff9185]">
@@ -381,33 +433,39 @@ export default function AnalyzerWorkspace() {
               <div className="space-y-5">
                 {DIMENSIONS.slice(0, 3).map((item, index) => (
                   <div key={item.key} className="flex gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#ff786b]/10 text-sm text-[#ff9185]">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ff786b]/10 text-xs text-[#ff9185]">
                       0{index + 1}
                     </span>
                     <div>
                       <h3 className="text-sm font-medium">{item.label}</h3>
                       <p className="mt-1 text-xs leading-5 text-[#858990]">
-                        {item.description}
+                        {item.key === "clarity" &&
+                          "Understand how clear your instructions are."}
+                        {item.key === "specificity" &&
+                          "Evaluate how precisely you define the result."}
+                        {item.key === "context" &&
+                          "Measure the usefulness of your background information."}
                       </p>
                     </div>
                   </div>
                 ))}
 
                 <div className="flex gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#ff786b]/10 text-sm text-[#ff9185]">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ff786b]/10 text-xs text-[#ff9185]">
                     04
                   </span>
                   <div>
                     <h3 className="text-sm font-medium">Optimized prompt</h3>
                     <p className="mt-1 text-xs leading-5 text-[#858990]">
-                      Get an improved version that preserves your original intent.
+                      Get an improved version that preserves your original
+                      intent.
                     </p>
                   </div>
                 </div>
               </div>
             </section>
 
-            <section className="rounded-2xl border border-[#36393f] bg-[#202226] p-5">
+            <section className="rounded-xl border border-[#36393f] bg-[#202226] p-5">
               <div className="flex items-start gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#54c99a]/10 text-[#54c99a]">
                   <svg
@@ -431,9 +489,12 @@ export default function AnalyzerWorkspace() {
                   </svg>
                 </span>
                 <div>
-                  <h3 className="text-sm font-semibold">Server-side processing</h3>
+                  <h3 className="text-sm font-semibold">
+                    Server-side processing
+                  </h3>
                   <p className="mt-1 text-xs leading-5 text-[#858990]">
-                    Your prompt is sent securely from the server to Cloudflare AI for analysis. Your API credentials stay on the server.
+                    Your prompt is processed securely through the server. Your
+                    API credentials stay on the server.
                   </p>
                 </div>
               </div>
@@ -449,104 +510,112 @@ export default function AnalyzerWorkspace() {
         {analysis && (
           <section
             id="analysis-report"
-            className="mt-8 space-y-6"
+            className="mt-12 scroll-mt-24 space-y-5"
             aria-live="polite"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#ff9185]">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#ff9185]">
                   Analysis complete
-                </div>
-                <h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
+                </p>
+                <h2 className="mt-2 text-2xl font-bold tracking-tight">
                   Your prompt report
                 </h2>
-                <p className="mt-2 text-sm text-[#858990]">
+                <p className="mt-1 text-xs text-[#858990]">
                   An evaluation of your prompt generated by PromptCheck AI.
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={() => document.getElementById("prompt-input")?.focus()}
-                className="rounded-lg border border-[#45484f] px-4 py-2.5 text-sm font-medium text-[#e0dedb] transition hover:border-[#ff786b]/60 hover:text-[#ff9185]"
+                onClick={() =>
+                  document.getElementById("prompt-input")?.focus()
+                }
+                className="rounded-lg border border-[#45484f] px-4 py-2 text-xs font-medium text-[#e0dedb] transition hover:border-[#ff786b]/60 hover:text-[#ff9185]"
               >
                 Edit prompt
               </button>
             </div>
 
-            <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
-              <section className="rounded-2xl border border-[#36393f] bg-[#202226] p-6">
-                <div className="text-sm font-medium text-[#a6a8ad]">
-                  Overall score
-                </div>
+            <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+              <ReportCard className="flex flex-col">
+                <p className="text-[11px] text-[#a6a8ad]">Overall score</p>
 
-                <div className="mt-5 flex items-end gap-2">
+                <div className="mt-2 flex items-end gap-1.5">
                   <span
-                    className="text-6xl font-bold tracking-tight"
+                    className="text-[42px] font-bold leading-none tracking-tight"
                     style={{ color: getScoreColor(analysis.overallScore) }}
                   >
                     {analysis.overallScore}
                   </span>
-                  <span className="pb-2 text-lg text-[#858990]">/ 100</span>
+                  <span className="pb-1 text-xs text-[#858990]">/ 100</span>
                 </div>
 
-                <div
-                  className="mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold"
+                <span
+                  className="mt-3 w-fit rounded-md px-2 py-1 text-[10px] font-semibold"
                   style={{
                     color: getScoreColor(analysis.overallScore),
                     backgroundColor: `${getScoreColor(analysis.overallScore)}15`,
                   }}
                 >
                   {getScoreLabel(analysis.overallScore)}
-                </div>
+                </span>
 
-                <div className="mt-6 border-t border-[#36393f] pt-5">
-                  <h3 className="text-sm font-semibold">Assessment</h3>
-                  <p className="mt-2 text-sm leading-7 text-[#a6a8ad]">
+                <div className="mt-5 border-t border-[#36393f] pt-4">
+                  <h3 className="text-xs font-semibold">Assessment</h3>
+                  <p className="mt-2 text-[11px] leading-6 text-[#a6a8ad]">
                     {analysis.summary}
                   </p>
                 </div>
 
-                {usage?.total_tokens !== undefined && (
-                  <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[#36393f] pt-5">
-                    <div>
-                      <p className="text-xs text-[#858990]">Total tokens</p>
-                      <p className="mt-1 text-lg font-semibold tabular-nums">
-                        {usage.total_tokens.toLocaleString()}
-                      </p>
-                    </div>
+                {(usage?.total_tokens !== undefined ||
+                  usage?.neurons !== undefined) && (
+                  <div className="mt-auto grid grid-cols-2 gap-3 border-t border-[#36393f] pt-4">
+                    {usage.total_tokens !== undefined && (
+                      <div>
+                        <p className="text-[10px] text-[#858990]">
+                          Total tokens
+                        </p>
+                        <p className="mt-1 text-sm font-semibold tabular-nums">
+                          {usage.total_tokens.toLocaleString()}
+                        </p>
+                      </div>
+                    )}
+
                     {usage.neurons !== undefined && (
                       <div>
-                        <p className="text-xs text-[#858990]">Neurons</p>
-                        <p className="mt-1 text-lg font-semibold tabular-nums">
+                        <p className="text-[10px] text-[#858990]">Neurons</p>
+                        <p className="mt-1 text-sm font-semibold tabular-nums">
                           {usage.neurons.toFixed(2)}
                         </p>
                       </div>
                     )}
                   </div>
                 )}
-              </section>
+              </ReportCard>
 
-              <section className="rounded-2xl border border-[#36393f] bg-[#202226] p-5 sm:p-6">
+              <ReportCard>
                 <SectionTitle
                   number="01"
                   title="Score breakdown"
                   description="See how your prompt performs across five dimensions."
                 />
 
-                <div className="space-y-6">
+                <div className="space-y-5">
                   {DIMENSIONS.map((item) => {
                     const dimension = analysis.scores[item.key];
 
                     return (
                       <div key={item.key}>
                         <div className="mb-2 flex items-center justify-between gap-3">
-                          <span className="text-sm font-medium">
+                          <span className="text-xs font-semibold">
                             {item.label}
                           </span>
                           <span
-                            className="text-sm font-bold tabular-nums"
-                            style={{ color: getScoreColor(dimension.score) }}
+                            className="text-[11px] font-bold tabular-nums"
+                            style={{
+                              color: getScoreColor(dimension.score),
+                            }}
                           >
                             {dimension.score}/100
                           </span>
@@ -554,86 +623,114 @@ export default function AnalyzerWorkspace() {
 
                         <ScoreBar score={dimension.score} />
 
-                        <p className="mt-2 text-xs leading-6 text-[#858990]">
+                        <p className="mt-2 text-[10px] leading-5 text-[#858990]">
                           {dimension.feedback}
                         </p>
                       </div>
                     );
                   })}
                 </div>
-              </section>
+              </ReportCard>
             </div>
 
-            <div className="grid gap-5 md:grid-cols-2">
-              <section className="rounded-2xl border border-[#36393f] bg-[#202226] p-5 sm:p-6">
+            <div className="grid gap-4 md:grid-cols-2">
+              <ReportCard>
                 <SectionTitle
                   number="02"
                   title="Strengths"
                   description="What your prompt already does well."
                 />
 
-                <ul className="space-y-3">
-                  {analysis.strengths.map((item, index) => (
-                    <li key={index} className="flex gap-3 text-sm leading-6 text-[#d8d6d2]">
-                      <span className="mt-0.5 text-[#54c99a]">✓</span>
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+                {analysis.strengths.length > 0 ? (
+                  <ul className="space-y-3">
+                    {analysis.strengths.map((item, index) => (
+                      <li
+                        key={`${index}-${item}`}
+                        className="flex gap-3 text-xs leading-6 text-[#d8d6d2]"
+                      >
+                        <span className="mt-0.5 text-[#54c99a]">✓</span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyState>
+                    No specific strengths were identified in this analysis.
+                  </EmptyState>
+                )}
+              </ReportCard>
 
-              <section className="rounded-2xl border border-[#36393f] bg-[#202226] p-5 sm:p-6">
+              <ReportCard>
                 <SectionTitle
                   number="03"
                   title="Weaknesses"
                   description="Areas that could reduce your results."
                 />
 
-                <ul className="space-y-3">
-                  {analysis.weaknesses.map((item, index) => (
-                    <li key={index} className="flex gap-3 text-sm leading-6 text-[#d8d6d2]">
-                      <span className="mt-0.5 text-[#f3b65e]">!</span>
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+                {analysis.weaknesses.length > 0 ? (
+                  <ul className="space-y-3">
+                    {analysis.weaknesses.map((item, index) => (
+                      <li
+                        key={`${index}-${item}`}
+                        className="flex gap-3 text-xs leading-6 text-[#d8d6d2]"
+                      >
+                        <span className="mt-0.5 text-[#f3b65e]">!</span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyState>
+                    No meaningful weaknesses found. Your prompt appears
+                    well-suited to its intended task.
+                  </EmptyState>
+                )}
+              </ReportCard>
             </div>
 
-            <section className="rounded-2xl border border-[#36393f] bg-[#202226] p-5 sm:p-6">
+            <ReportCard>
               <SectionTitle
                 number="04"
                 title="Recommendations"
                 description="Practical changes to make your prompt more effective."
               />
 
-              <div className="grid gap-4 md:grid-cols-2">
-                {analysis.recommendations.map((item, index) => (
-                  <div
-                    key={index}
-                    className="rounded-xl border border-[#36393f] bg-[#17191c] p-4"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#ff786b]/10 text-[11px] font-bold text-[#ff9185]">
-                        {index + 1}
-                      </span>
-                      <h4 className="text-sm font-semibold">{item.title}</h4>
+              {analysis.recommendations.length > 0 ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {analysis.recommendations.map((item, index) => (
+                    <div
+                      key={`${index}-${item.title}`}
+                      className="rounded-lg border border-[#36393f] bg-[#17191c] p-4"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#ff786b]/10 text-[10px] font-bold text-[#ff9185]">
+                          {index + 1}
+                        </span>
+                        <h4 className="text-xs font-semibold">
+                          {item.title}
+                        </h4>
+                      </div>
+                      <p className="mt-3 text-[11px] leading-6 text-[#a6a8ad]">
+                        {item.explanation}
+                      </p>
                     </div>
-                    <p className="mt-3 text-xs leading-6 text-[#a6a8ad]">
-                      {item.explanation}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </section>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState>
+                  No additional recommendations are necessary. The prompt
+                  already contains the information needed for its task.
+                </EmptyState>
+              )}
+            </ReportCard>
 
-            <section className="overflow-hidden rounded-2xl border border-[#ff786b]/30 bg-[#202226]">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#36393f] px-5 py-4 sm:px-6">
+            <section className="overflow-hidden rounded-xl border border-[#ff786b]/30 bg-[#202226]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#36393f] px-4 py-3 sm:px-5">
                 <div>
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#ff9185]">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#ff9185]">
                     Improved version
-                  </div>
-                  <h3 className="mt-1 text-base font-semibold">
+                  </p>
+                  <h3 className="mt-1 text-sm font-semibold">
                     Your optimized prompt
                   </h3>
                 </div>
@@ -641,14 +738,14 @@ export default function AnalyzerWorkspace() {
                 <button
                   type="button"
                   onClick={() => handleCopy(analysis.optimizedPrompt)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#ff786b] px-4 py-2.5 text-xs font-semibold text-[#17191c] transition hover:bg-[#ff9185]"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#ff786b] px-3 py-2 text-[11px] font-semibold text-[#17191c] transition hover:bg-[#ff9185]"
                 >
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="1.8"
-                    className="h-4 w-4"
+                    className="h-3.5 w-3.5"
                     aria-hidden="true"
                   >
                     <rect x="8" y="8" width="12" height="12" rx="2" />
@@ -658,33 +755,36 @@ export default function AnalyzerWorkspace() {
                 </button>
               </div>
 
-              <div className="p-5 sm:p-6">
-                <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-7 text-[#e7e4e0]">
+              <div className="p-4 sm:p-5">
+                <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-7 text-[#e7e4e0]">
                   {analysis.optimizedPrompt}
                 </pre>
 
                 {copyStatus && (
-                  <p role="status" className="mt-4 text-xs text-[#54c99a]">
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="mt-3 text-[11px] text-[#54c99a]"
+                  >
                     {copyStatus}
                   </p>
                 )}
               </div>
             </section>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#36393f] bg-[#202226] px-5 py-4">
-              <p className="text-xs leading-5 text-[#858990]">
-                Scores are AI-generated assessments, not guaranteed measures of prompt quality.
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#36393f] bg-[#202226] px-4 py-3">
+              <p className="text-[10px] leading-5 text-[#858990]">
+                Scores are AI-generated assessments, not guaranteed measures
+                of prompt quality.
               </p>
+
               <button
                 type="button"
                 onClick={() => {
-                  setAnalysis(null);
-                  setUsage(null);
-                  setNotice("");
-                  setCopyStatus("");
+                  resetAnalysis();
                   document.getElementById("prompt-input")?.focus();
                 }}
-                className="text-sm font-semibold text-[#ff9185] transition hover:text-[#ff786b]"
+                className="text-xs font-semibold text-[#ff9185] transition hover:text-[#ff786b]"
               >
                 Analyze another prompt →
               </button>

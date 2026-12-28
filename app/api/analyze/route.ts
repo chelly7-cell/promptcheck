@@ -803,13 +803,19 @@ ${JSON.stringify(prompt)}`,
     );
 
     if (!modelResult.success) {
-      console.error("Invalid model response structure.");
+  console.error(
+    "Invalid model response structure:",
+    modelResult.error.issues.map((issue) => ({
+      path: issue.path,
+      message: issue.message,
+    }))
+  );
 
-      return NextResponse.json(
-        { error: "Could not read the AI analysis response." },
-        { status: 502 }
-      );
-    }
+  return NextResponse.json(
+    { error: "Could not read the AI analysis response." },
+    { status: 502 }
+  );
+}
 
     const content = modelResult.data.choices[0]?.message.content;
 
